@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Карта водоисточников — Курганская область</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#17232d;--line:#2b3b48;--text:#eaf1f5;--muted:#9fb0bb;--accent:#4da3ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Arial,sans-serif}
+header{height:58px;display:flex;align-items:center;gap:12px;padding:0 18px;background:#111d26;border-bottom:1px solid var(--line)}
+.brand{font-size:17px;font-weight:700}.sub{color:var(--muted);font-size:12px}
+main{height:calc(100vh - 58px);display:grid;grid-template-columns:330px 1fr}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:14px;overflow:auto}
+#map{height:100%;width:100%;background:#dce4e8}
+h2{font-size:14px;margin:0 0 10px}.section{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+button,.filebtn{background:#234d72;color:white;border:0;border-radius:8px;padding:9px 12px;font-weight:600;cursor:pointer}
+button.secondary{background:#293a47}button:disabled{opacity:.5;cursor:default}
+input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px solid #405260;background:#101a22;color:var(--text);margin:5px 0 9px}
+.row{display:flex;gap:7px;align-items:center}.row>*{flex:1}.hint{font-size:12px;color:var(--muted)}
+#layers{display:flex;flex-direction:column;gap:7px}.layer{padding:9px;border:1px solid var(--line);border-radius:8px;background:#14202a}
+.layer label{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}.layer small{display:block;color:var(--muted);padding-left:24px}
+#status{font-size:12px;color:var(--muted);margin-top:8px;white-space:pre-wrap}
+.stat{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:6px 0}
+.leaflet-control-attribution{display:none!important}
+.leaflet-container{font:13px system-ui,Arial,sans-serif}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:42vh 1fr;height:auto;min-height:calc(100vh - 58px)}#map{grid-row:1;height:42vh}aside{grid-row:2;border-right:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header><div class="brand">Карта водоисточников</div><div class="sub">Курганская область · автономный режим</div></header>
+<main>
+<div id="map" aria-label="Карта"></div>
+<aside>
+ <section class="section"><h2>Загрузка объектов</h2>
+  <input id="kmzFiles" type="file" accept=".kmz,.kml,application/vnd.google-earth.kmz,application/vnd.google-earth.kml+xml" multiple hidden>
+  <div class="row"><button id="addKmz">Добавить KMZ / KML</button><button id="clear" class="secondary">Очистить</button></div>
+  <div class="hint">Файлы KMZ загружаются вручную. Содержимое не отправляется в интернет.</div>
+  <div id="status">Карта загружена. Добавьте KMZ-файлы для отображения объектов.</div>
+ </section>
+ <section class="section"><h2>Поиск и фильтры</h2>
+  <input id="search" type="text" placeholder="Поиск по названию, адресу, описанию…">
+  <label class="hint" for="department">Подразделение / папка</label><select id="department"><option value="">Все подразделения</option></select>
+  <label class="hint" for="kind">Тип объекта</label><select id="kind"><option value="">Все типы</option></select>
+  <div class="stat"><span>Найдено объектов</span><strong id="count">0</strong></div>
+  <button id="fit" class="secondary" style="width:100%">Показать все объекты</button>
+ </section>
+ <section><h2>Загруженные файлы</h2><div id="layers"><div class="hint">Пока нет загруженных файлов.</div></div></section>
+</aside>
+</main>
+<script src="vendor/leaflet.js"></script><script src="vendor/jszip.min.js"></script><script src="vendor/togeojson.umd.js"></script>
+<script>
+(async()=>{
+ const $=id=>document.getElementById(id);
+ const status=t=>$('status').textContent=t;
+ let cfg={center:[55.45,64.5],zoom:7,minZoom:5,maxZoom:18,bounds:null};
+ try{const r=await fetch('map-config.json');if(r.ok)cfg=await r.json()}catch(e){/* file:// mode: use embedded fallback */ }
+ const map=L.map('map',{zoomControl:true,preferCanvas:true,attributionControl:false,minZoom:cfg.minZoom||5,maxZoom:cfg.maxZoom||18});
+ L.tileLayer('tiles/{z}/{x}/{y}.png',{minZoom:cfg.minZoom||5,maxZoom:cfg.maxZoom||18, maxNativeZoom:cfg.maxZoom||18, errorTileUrl:'',noWrap:true}).addTo(map);
+ map.setView(cfg.center||[55.45,64.5],cfg.zoom||7);
+ if(cfg.bounds&&cfg.bounds.length===2){try{map.setMaxBounds(cfg.bounds)}catch(e){}}
+ const files=[];let all=[];
+ const colors=['#e05252','#2588d8','#28a36a','#d28a24','#8658c5','#159a9a'];
+ function propsText(p){return Object.entries(p||{}).map(([k,v])=>k+': '+(typeof v==='string'?v:JSON.stringify(v))).join(' ').toLowerCase()}
+ function first(p,keys){for(const k of keys){const v=p?.[k];if(v!==undefined&&v!==null&&String(v).trim())return String(v)}return ''}
+ function addGeo(name,geo,color){
+  const features=(geo.features||[]).filter(f=>f.geometry);
+  const layer=L.geoJSON(geo,{pointToLayer:(f,ll)=>L.circleMarker(ll,{radius:6,color,weight:2,fillColor:color,fillOpacity:.9}),style:()=>({color,weight:3}),onEachFeature:(f,l)=>{
+   const p=f.properties||{};const title=first(p,['name','Name','Наименование','Название'])||'Объект';
+   const body=Object.entries(p).filter(([k,v])=>v!==null&&v!==''&&typeof v!=='object').map(([k,v])=>'<b>'+esc(k)+'</b>: '+esc(String(v))).join('<br>');
+   l.bindPopup('<b>'+esc(title)+'</b>'+(body?'<hr>'+body:''));
+   f.properties={...p,__source:name,__department:first(p,['folder','Folder','department','Подразделение','подразделение','ПСЧ'])||name,__kind:first(p,['type','Тип','тип','object_type','Объект'])||''};
+  }});
+  files.push({name,layer,count:features.length,color});layer.addTo(map);
+  all.push(...features.map(f=>({...f,properties:{...(f.properties||{}),__source:name}})));
+  renderFiles();refreshFilters();
+ }
+ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+ $('addKmz').onclick=()=>$('kmzFiles').click();
+ $('kmzFiles').addEventListener('change',async e=>{
+  const selected=[...e.target.files];if(!selected.length)return;
+  for(const file of selected){try{
+   let kmlText;
+   if(/\.kmz$/i.test(file.name)){const zip=await JSZip.loadAsync(file);const entry=Object.values(zip.files).find(x=>!x.dir&&/\.kml$/i.test(x.name));if(!entry)throw new Error('В архиве не найден KML-файл');kmlText=await entry.async('text')}
+   else{kmlText=await file.text()}
+   const doc=new DOMParser().parseFromString(kmlText,'text/xml');if(doc.querySelector('parsererror'))throw new Error('KML содержит ошибку XML');
+   const geo=toGeoJSON.kml(doc);if(!geo.features?.length)throw new Error('В файле нет географических объектов');
+   addGeo(file.name,geo,colors[files.length%colors.length]);
+  }catch(err){status('Не удалось загрузить '+file.name+': '+err.message)}}
+  $('kmzFiles').value='';applyFilters();
+  if(all.length){const bounds=L.featureGroup(files.map(x=>x.layer)).getBounds();if(bounds.isValid())map.fitBounds(bounds.pad(.12))}
+ });
+ function renderFiles(){$('layers').innerHTML='';if(!files.length){$('layers').innerHTML='<div class="hint">Пока нет загруженных файлов.</div>';return}
+  files.forEach((f,i)=>{const d=document.createElement('div');d.className='layer';d.innerHTML='<label><input type="checkbox" checked> <span>'+esc(f.name)+'</span></label><small>'+f.count+' объектов</small>';d.querySelector('input').onchange=e=>e.target.checked?map.addLayer(f.layer):map.removeLayer(f.layer);$('layers').append(d)})}
+ function refreshFilters(){const depts=[...new Set(all.map(f=>f.properties?.__department).filter(Boolean))].sort();const kinds=[...new Set(all.map(f=>f.properties?.__kind).filter(Boolean))].sort();
+  const fill=(id,arr,label)=>{const el=$(id),old=el.value;el.innerHTML='<option value="">'+label+'</option>'+arr.map(v=>'<option>'+esc(v)+'</option>').join('');if(arr.includes(old))el.value=old};
+  fill('department',depts,'Все подразделения');fill('kind',kinds,'Все типы');$('count').textContent=all.length}
+ function applyFilters(){const q=$('search').value.toLowerCase().trim(),d=$('department').value,k=$('kind').value;let n=0;
+  files.forEach(f=>{f.layer.eachLayer(l=>{const p=l.feature?.properties||{};const visible=(!q||propsText(p).includes(q))&&(!d||p.__department===d)&&(!k||p.__kind===k);if(visible){n++;if(map.hasLayer(f.layer))l.setStyle?.({opacity:1,fillOpacity:.9})}else l.setStyle?.({opacity:0,fillOpacity:0})})});$('count').textContent=n}
+ ['search','department','kind'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',applyFilters));
+ $('fit').onclick=()=>{const b=L.featureGroup(files.map(f=>f.layer)).getBounds();if(b.isValid())map.fitBounds(b.pad(.12));else map.setView(cfg.center||[55.45,64.5],cfg.zoom||7)};
+ $('clear').onclick=()=>{files.forEach(f=>map.removeLayer(f.layer));files.length=0;all=[];renderFiles();refreshFilters();$('count').textContent='0';status('Загруженные KMZ/KML удалены из текущего сеанса.')};
+ window.__mapReady=true;
+})();
+</script>
+</body></html>
