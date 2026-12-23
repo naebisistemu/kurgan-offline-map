@@ -74,7 +74,7 @@ jobs:
             await browser.close();
           })().catch(e=>{console.error(e);process.exit(1)});
           JS
-          node /tmp/smoke.cjs
+          NODE_PATH=$PWD/node_modules node /tmp/smoke.cjs
       - name: Create one complete project archive
         run: |
           zip -qr kurgan-offline-project.zip project
