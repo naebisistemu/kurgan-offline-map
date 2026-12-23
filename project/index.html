@@ -77,7 +77,7 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
  function parseKml(doc){
   const descendants=(node,name)=>[...node.getElementsByTagNameNS('*',name)];
   const textOf=(node,name)=>{const x=descendants(node,name)[0];return x?.textContent?.trim()||''};
-  const coords=node=>{const raw=node?.textContent?.trim()||'';return raw.split(/\\s+/).filter(Boolean).map(pair=>{const a=pair.split(',').map(Number);return a.length>=2&&Number.isFinite(a[0])&&Number.isFinite(a[1])?[a[0],a[1]]:null}).filter(Boolean)};
+  const coords=node=>{const raw=node?.textContent?.trim()||'';return raw.split(/\s+/).filter(Boolean).map(pair=>{const a=pair.split(',').map(Number);return a.length>=2&&Number.isFinite(a[0])&&Number.isFinite(a[1])?[a[0],a[1]]:null}).filter(Boolean)};
   function geometry(pm){
    const gs=[...pm.children].filter(n=>['Point','LineString','Polygon','MultiGeometry'].includes(n.localName));
    if(!gs.length)return null;
