@@ -1,0 +1,102 @@
+name: Build and verify complete offline map project
+
+on:
+  push:
+    paths:
+      - "project/**"
+      - ".github/workflows/build-project.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download original MBTiles
+        run: |
+          curl -fL --retry 3 "https://github.com/naebisistemu/kurgan-offline-map/releases/download/v1.0/kurgan-region.mbtiles" -o kurgan-region.mbtiles
+          sha256sum kurgan-region.mbtiles
+          ls -lh kurgan-region.mbtiles
+      - name: Convert map and validate geographic coordinates
+        run: |
+          python -m pip install --quiet pillow
+          python project/build_map.py
+          test -s project/map-config.js
+          cat map-validation.json
+      - name: Bundle local browser libraries
+        run: |
+          mkdir -p project/vendor
+          npm pack leaflet@1.9.4 --silent
+          mkdir /tmp/leaflet && tar -xzf leaflet-1.9.4.tgz -C /tmp/leaflet
+          cp /tmp/leaflet/package/dist/leaflet.js project/vendor/
+          cp /tmp/leaflet/package/dist/leaflet.css project/vendor/
+          cp -R /tmp/leaflet/package/dist/images project/vendor/
+          npm pack jszip@3.10.1 --silent
+          mkdir /tmp/jszip && tar -xzf jszip-3.10.1.tgz -C /tmp/jszip
+          cp /tmp/jszip/package/dist/jszip.min.js project/vendor/
+          npm pack @tmcw/togeojson@0.16.0 --silent
+          mkdir /tmp/togeojson && tar -xzf tmcw-togeojson-0.16.0.tgz -C /tmp/togeojson
+          find /tmp/togeojson/package -type f \( -name 'togeojson.umd.js' -o -name 'togeojson.umd.min.js' \) -print -quit | xargs -r -I{} cp {} project/vendor/togeojson.umd.js
+          test -s project/vendor/togeojson.umd.js
+          test -s project/vendor/leaflet.js
+          test -s project/vendor/jszip.min.js
+      - name: Verify offline browser startup, map tiles and KMZ libraries
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          cat > /tmp/smoke.cjs <<'JS'
+          const { chromium } = require('playwright');
+          const path = require('path');
+          (async()=>{
+            const browser=await chromium.launch({headless:true,args:['--allow-file-access-from-files']});
+            const page=await browser.newPage({viewport:{width:1280,height:800}});
+            const errors=[]; const external=[];
+            page.on('pageerror',e=>errors.push(e.message));
+            page.on('request',r=>{if(/^https?:/.test(r.url())) external.push(r.url())});
+            await page.goto('file://'+path.resolve('project/index.html'));
+            await page.waitForFunction(()=>window.__mapReady===true,{timeout:15000});
+            await page.waitForTimeout(5000);
+            const state=await page.evaluate(()=>{
+              const cfg=window.MAP_CONFIG;
+              const imgs=[...document.querySelectorAll('.leaflet-tile')];
+              return {title:document.title,center:window.MAP_CONFIG.center,zoom:window.MAP_CONFIG.zoom,
+                tileImages:imgs.length,loadedTiles:imgs.filter(i=>i.complete&&i.naturalWidth===256&&i.naturalHeight===256).length,
+                hasJsZip:typeof JSZip!=='undefined',hasKml:typeof toGeoJSON!=='undefined',
+                bounds:cfg.bounds};
+            });
+            console.log(JSON.stringify({state,errors,external},null,2));
+            if(!state.loadedTiles) throw new Error('No local raster tiles loaded');
+            if(!state.hasJsZip||!state.hasKml) throw new Error('KMZ/KML libraries did not load');
+            if(errors.length) throw new Error('Browser JavaScript errors: '+errors.join('; '));
+            if(external.length) throw new Error('Unexpected external network requests: '+external.join(', '));
+            await page.screenshot({path:'offline-map-smoke.png',fullPage:true});
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exit(1)});
+          JS
+          node /tmp/smoke.cjs
+      - name: Create one complete project archive
+        run: |
+          zip -qr kurgan-offline-project.zip project
+          unzip -t kurgan-offline-project.zip
+          sha256sum kurgan-offline-project.zip
+          ls -lh kurgan-offline-project.zip
+      - name: Upload verified project artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurgan-offline-project
+          path: |
+            kurgan-offline-project.zip
+            offline-map-smoke.png
+            map-validation.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Publish project release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1
+          name: Offline map project v1.1
+          generate_release_notes: true
+          files: kurgan-offline-project.zip
