@@ -61,6 +61,17 @@ if "center" in meta:
 if center is None: center=[(bounds[1]+bounds[3])/2,(bounds[0]+bounds[2])/2]
 zoom=int(round(float(meta.get("minzoom",minz))))
 zoom=max(minz,min(maxz,zoom))
+# Verify that the metadata center resolves to an actual XYZ tile at the selected zoom.
+def xyz_for(lon,lat,z):
+    n=2**z
+    x=max(0,min(n-1,int((lon+180)/360*n)))
+    lat=max(-85.05112878,min(85.05112878,lat))
+    y=max(0,min(n-1,int((1-math.asinh(math.tan(math.radians(lat)))/math.pi)/2*n)))
+    return x,y
+cx,cy=xyz_for(center[1],center[0],zoom)
+center_tile=next((TILES/str(zoom)/str(cx)/(str(cy)+"."+ext) for ext in ("png","jpg","webp") if (TILES/str(zoom)/str(cx)/(str(cy)+"."+ext)).is_file()),None)
+if center_tile is None:
+    raise SystemExit(f"Map center {center} does not resolve to an existing raster tile at zoom {zoom} (XYZ {cx}/{cy})")
 config={"center":center,"zoom":zoom,"minZoom":minz,"maxZoom":maxz,"bounds":[[bounds[1],bounds[0]],[bounds[3],bounds[2]]],
         "sourceBounds":meta.get("bounds",""),"tileBounds":tile_bounds,"tileCount":count,"formats":formats,
         "scheme":"XYZ (TMS y converted to XYZ)"}
