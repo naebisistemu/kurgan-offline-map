@@ -64,12 +64,14 @@ jobs:
               const imgs=[...document.querySelectorAll('.leaflet-tile')];
               return {title:document.title,center:window.MAP_CONFIG.center,zoom:window.MAP_CONFIG.zoom,
                 tileImages:imgs.length,loadedTiles:imgs.filter(i=>i.complete&&i.naturalWidth===256&&i.naturalHeight===256).length,
-                hasJsZip:typeof JSZip!=='undefined',hasKml:typeof toGeoJSON!=='undefined',
+                hasJsZip:typeof JSZip!=='undefined',hasKml:typeof window.__parseKml==='function',
                 bounds:cfg.bounds};
             });
             console.log(JSON.stringify({state,errors,external},null,2));
             if(!state.loadedTiles) throw new Error('No local raster tiles loaded');
-            if(!state.hasJsZip||!state.hasKml) throw new Error('KMZ/KML libraries did not load');
+            if(!state.hasJsZip||!state.hasKml) throw new Error('KMZ/KML parser did not load');
+            const parsed=await page.evaluate(()=>window.__parseKml(new DOMParser().parseFromString('<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Folder><name>Test unit</name><Placemark><name>Test hydrant</name><Point><coordinates>65.3,55.4,0</coordinates></Point></Placemark></Folder></Document></kml>','text/xml')));
+            if(parsed.features.length!==1||parsed.features[0].geometry.coordinates[0]!==65.3||parsed.features[0].properties.folder!=='Test unit') throw new Error('KML coordinate/folder parser test failed');
             if(errors.length) throw new Error('Browser JavaScript errors: '+errors.join('; '));
             if(external.length) throw new Error('Unexpected external network requests: '+external.join(', '));
             await page.screenshot({path:'offline-map-smoke.png',fullPage:true});
