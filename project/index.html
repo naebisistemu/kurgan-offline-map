@@ -47,13 +47,12 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
  <section><h2>Загруженные файлы</h2><div id="layers"><div class="hint">Пока нет загруженных файлов.</div></div></section>
 </aside>
 </main>
-<script src="vendor/leaflet.js"></script><script src="vendor/jszip.min.js"></script><script src="vendor/togeojson.umd.js"></script>
+<script src="map-config.js"></script><script src="vendor/leaflet.js"></script><script src="vendor/jszip.min.js"></script><script src="vendor/togeojson.umd.js"></script>
 <script>
 (async()=>{
  const $=id=>document.getElementById(id);
  const status=t=>$('status').textContent=t;
- let cfg={center:[55.45,64.5],zoom:7,minZoom:5,maxZoom:18,bounds:null};
- try{const r=await fetch('map-config.json');if(r.ok)cfg=await r.json()}catch(e){/* file:// mode: use embedded fallback */ }
+ let cfg=window.MAP_CONFIG||{center:[55.45,64.5],zoom:7,minZoom:5,maxZoom:18,bounds:null};
  const map=L.map('map',{zoomControl:true,preferCanvas:true,attributionControl:false,minZoom:cfg.minZoom||5,maxZoom:cfg.maxZoom||18});
  L.tileLayer('tiles/{z}/{x}/{y}.png',{minZoom:cfg.minZoom||5,maxZoom:cfg.maxZoom||18, maxNativeZoom:cfg.maxZoom||18, errorTileUrl:'',noWrap:true}).addTo(map);
  map.setView(cfg.center||[55.45,64.5],cfg.zoom||7);
