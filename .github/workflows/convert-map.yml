@@ -1,0 +1,64 @@
+name: Convert MBTiles to offline XYZ ZIP
+
+on:
+  push:
+    paths:
+      - ".github/workflows/convert-map.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source MBTiles release asset
+        run: |
+          curl -fL --retry 3 "https://github.com/naebisistemu/kurgan-offline-map/releases/download/v1.0/kurgan-region.mbtiles" -o kurgan-region.mbtiles
+          ls -lh kurgan-region.mbtiles
+      - name: Convert MBTiles to XYZ tile archive
+        run: |
+          python - <<'PY'
+          import sqlite3, zipfile, os, struct
+          src = "kurgan-region.mbtiles"
+          db = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+          cur = db.cursor()
+          tables = {r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          if "tiles" not in tables:
+              raise SystemExit(f"Unsupported MBTiles schema; tables: {sorted(tables)}")
+          cols = {r[1] for r in cur.execute("PRAGMA table_info(tiles)")}
+          required = {"zoom_level", "tile_column", "tile_row", "tile_data"}
+          if not required.issubset(cols):
+              raise SystemExit(f"Missing columns: {sorted(required-cols)}")
+          count = cur.execute("SELECT COUNT(*) FROM tiles").fetchone()[0]
+          if not count:
+              raise SystemExit("MBTiles contains no tiles")
+          out = "kurgan-region-XYZ.zip"
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED, allowZip64=True) as z:
+              for i, (zoom, x, tms_y, data) in enumerate(cur.execute("SELECT zoom_level,tile_column,tile_row,tile_data FROM tiles")):
+                  y = (1 << zoom) - 1 - tms_y
+                  if data[:8] == b"\\x89PNG\\r\\n\\x1a\\n":
+                      ext = "png"
+                  elif data[:3] == b"\\xff\\xd8\\xff":
+                      ext = "jpg"
+                  elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                      ext = "webp"
+                  else:
+                      ext = "pbf"
+                  z.writestr(f"tiles/{zoom}/{x}/{y}.{ext}", data)
+                  if (i+1) % 2000 == 0:
+                      print(f"Converted {i+1}/{count}")
+          db.close()
+          print(f"Created {out}: {os.path.getsize(out):,} bytes; {count} tiles")
+          with zipfile.ZipFile(out) as z:
+              bad = z.testzip()
+              if bad: raise SystemExit(f"ZIP validation failed: {bad}")
+          PY
+      - name: Upload converted map archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurgan-region-XYZ
+          path: kurgan-region-XYZ.zip
+          if-no-files-found: error
+          retention-days: 7
