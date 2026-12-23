@@ -47,7 +47,7 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
  <section><h2>Загруженные файлы</h2><div id="layers"><div class="hint">Пока нет загруженных файлов.</div></div></section>
 </aside>
 </main>
-<script src="map-config.js"></script><script src="vendor/leaflet.js"></script><script src="vendor/jszip.min.js"></script><script src="vendor/togeojson.umd.js"></script>
+<script src="map-config.js"></script><script src="vendor/leaflet.js"></script><script src="vendor/jszip.min.js"></script>
 <script>
 (async()=>{
  const $=id=>document.getElementById(id);
@@ -74,6 +74,35 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
   renderFiles();refreshFilters();
  }
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+ function parseKml(doc){
+  const descendants=(node,name)=>[...node.getElementsByTagNameNS('*',name)];
+  const textOf=(node,name)=>{const x=descendants(node,name)[0];return x?.textContent?.trim()||''};
+  const coords=node=>{const raw=node?.textContent?.trim()||'';return raw.split(/\\s+/).filter(Boolean).map(pair=>{const a=pair.split(',').map(Number);return a.length>=2&&Number.isFinite(a[0])&&Number.isFinite(a[1])?[a[0],a[1]]:null}).filter(Boolean)};
+  function geometry(pm){
+   const gs=[...pm.children].filter(n=>['Point','LineString','Polygon','MultiGeometry'].includes(n.localName));
+   if(!gs.length)return null;
+   const one=g=>{
+    if(g.localName==='Point'){const c=coords(descendants(g,'coordinates')[0]);return c.length?{type:'Point',coordinates:c[0]}:null}
+    if(g.localName==='LineString'){const c=coords(descendants(g,'coordinates')[0]);return c.length>=2?{type:'LineString',coordinates:c}:null}
+    if(g.localName==='Polygon'){const outer=descendants(g,'outerBoundaryIs')[0],ring=outer&&coords(descendants(outer,'coordinates')[0]);if(!ring?.length)return null;const rings=[ring];for(const inner of descendants(g,'innerBoundaryIs')){const r=coords(descendants(inner,'coordinates')[0]);if(r.length)rings.push(r)}return {type:'Polygon',coordinates:rings}}
+    if(g.localName==='MultiGeometry'){const parts=[...g.children].map(one).filter(Boolean);return parts.length?{type:'GeometryCollection',geometries:parts}:null}
+    return null;
+   };
+   const parts=gs.map(one).filter(Boolean);if(!parts.length)return null;return parts.length===1?parts[0]:{type:'GeometryCollection',geometries:parts};
+  }
+  const features=[];
+  for(const pm of descendants(doc,'Placemark')){
+   const geom=geometry(pm);if(!geom)continue;
+   let folder='',p=pm.parentElement;while(p&&p!==doc){if(p.localName==='Folder'){const n=textOf(p,'name');if(n)folder=n}p=p.parentElement}
+   const props={name:textOf(pm,'name'),description:textOf(pm,'description'),folder};
+   for(const d of descendants(pm,'Data')){const n=d.getAttribute('name'),v=textOf(d,'value');if(n)props[n]=v}
+   for(const d of descendants(pm,'SimpleData')){const n=d.getAttribute('name');if(n)props[n]=d.textContent.trim()}
+   const address=textOf(pm,'address');if(address)props.address=address;
+   features.push({type:'Feature',properties:props,geometry:geom});
+  }
+  return {type:'FeatureCollection',features};
+ }
+ window.__parseKml=parseKml;
  $('addKmz').onclick=()=>$('kmzFiles').click();
  $('kmzFiles').addEventListener('change',async e=>{
   const selected=[...e.target.files];if(!selected.length)return;
@@ -82,7 +111,7 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
    if(/\.kmz$/i.test(file.name)){const zip=await JSZip.loadAsync(file);const entry=Object.values(zip.files).find(x=>!x.dir&&/\.kml$/i.test(x.name));if(!entry)throw new Error('В архиве не найден KML-файл');kmlText=await entry.async('text')}
    else{kmlText=await file.text()}
    const doc=new DOMParser().parseFromString(kmlText,'text/xml');if(doc.querySelector('parsererror'))throw new Error('KML содержит ошибку XML');
-   const geo=toGeoJSON.kml(doc);if(!geo.features?.length)throw new Error('В файле нет географических объектов');
+   const geo=parseKml(doc);if(!geo.features?.length)throw new Error('В файле нет географических объектов');
    addGeo(file.name,geo,colors[files.length%colors.length]);
   }catch(err){status('Не удалось загрузить '+file.name+': '+err.message)}}
   $('kmzFiles').value='';applyFilters();
