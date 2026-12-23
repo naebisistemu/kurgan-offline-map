@@ -9,8 +9,8 @@
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Arial,sans-serif}
 header{height:58px;display:flex;align-items:center;gap:12px;padding:0 18px;background:#111d26;border-bottom:1px solid var(--line)}
 .brand{font-size:17px;font-weight:700}.sub{color:var(--muted);font-size:12px}
-main{height:calc(100vh - 58px);display:grid;grid-template-columns:330px 1fr}
-aside{background:var(--panel);border-right:1px solid var(--line);padding:14px;overflow:auto}
+main{height:calc(100vh - 58px);display:grid;grid-template-columns:minmax(0,1fr) 360px;min-width:0}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto;min-width:0}
 #map{height:100%;width:100%;background:#dce4e8}
 h2{font-size:14px;margin:0 0 10px}.section{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
 button,.filebtn{background:#234d72;color:white;border:0;border-radius:8px;padding:9px 12px;font-weight:600;cursor:pointer}
@@ -23,7 +23,7 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
 .stat{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;margin:6px 0}
 .leaflet-control-attribution{display:none!important}
 .leaflet-container{font:13px system-ui,Arial,sans-serif}
-@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:42vh 1fr;height:auto;min-height:calc(100vh - 58px)}#map{grid-row:1;height:42vh}aside{grid-row:2;border-right:0;border-top:1px solid var(--line)}}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:42vh auto;height:auto;min-height:calc(100vh - 58px)}#map{grid-row:1;height:42vh;min-height:300px}aside{grid-row:2;border-left:0;border-top:1px solid var(--line);max-height:none}}
 </style>
 </head>
 <body>
@@ -122,8 +122,15 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
  function refreshFilters(){const depts=[...new Set(all.map(f=>f.properties?.__department).filter(Boolean))].sort();const kinds=[...new Set(all.map(f=>f.properties?.__kind).filter(Boolean))].sort();
   const fill=(id,arr,label)=>{const el=$(id),old=el.value;el.innerHTML='<option value="">'+label+'</option>'+arr.map(v=>'<option>'+esc(v)+'</option>').join('');if(arr.includes(old))el.value=old};
   fill('department',depts,'Все подразделения');fill('kind',kinds,'Все типы');$('count').textContent=all.length}
- function applyFilters(){const q=$('search').value.toLowerCase().trim(),d=$('department').value,k=$('kind').value;let n=0;
-  files.forEach(f=>{f.layer.eachLayer(l=>{const p=l.feature?.properties||{};const visible=(!q||propsText(p).includes(q))&&(!d||p.__department===d)&&(!k||p.__kind===k);if(visible){n++;if(map.hasLayer(f.layer))l.setStyle?.({opacity:1,fillOpacity:.9})}else l.setStyle?.({opacity:0,fillOpacity:0})})});$('count').textContent=n}
+ function applyFilters(){const q=$('search').value.toLocaleLowerCase('ru-RU').trim(),d=$('department').value,k=$('kind').value;let n=0;
+  const normalize=v=>String(v??'').normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').trim();
+  files.forEach(f=>{f.layer.eachLayer(l=>{const p=l.feature?.properties||{};const hay=normalize(propsText(p));const visible=(!q||hay.includes(normalize(q)))&&(!d||p.__department===d)&&(!k||p.__kind===k);
+   if(visible)n++;
+   if(typeof l.setStyle==='function'){const base=l.options||{};l.setStyle({opacity:visible?(base.opacity??1):0,fillOpacity:visible?(base.fillOpacity??.2):0})}
+   else if(typeof l.setOpacity==='function')l.setOpacity(visible?1:0);
+   if(l.getElement?.())l.getElement().style.display=visible?'':'none';
+  })});$('count').textContent=n;
+ }
  ['search','department','kind'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',applyFilters));
  $('fit').onclick=()=>{const b=L.featureGroup(files.map(f=>f.layer)).getBounds();if(b.isValid())map.fitBounds(b.pad(.12));else map.setView(cfg.center||[55.45,64.5],cfg.zoom||7)};
  $('clear').onclick=()=>{files.forEach(f=>map.removeLayer(f.layer));files.length=0;all=[];renderFiles();refreshFilters();$('count').textContent='0';status('Загруженные KMZ/KML удалены из текущего сеанса.')};
