@@ -37,10 +37,6 @@ jobs:
           npm pack jszip@3.10.1 --silent
           mkdir /tmp/jszip && tar -xzf jszip-3.10.1.tgz -C /tmp/jszip
           cp /tmp/jszip/package/dist/jszip.min.js project/vendor/
-          npm pack @tmcw/togeojson@0.16.0 --silent
-          mkdir /tmp/togeojson && tar -xzf tmcw-togeojson-0.16.0.tgz -C /tmp/togeojson
-          find /tmp/togeojson/package -type f \( -name 'togeojson.umd.js' -o -name 'togeojson.umd.min.js' \) -print -quit | xargs -r -I{} cp {} project/vendor/togeojson.umd.js
-          test -s project/vendor/togeojson.umd.js
           test -s project/vendor/leaflet.js
           test -s project/vendor/jszip.min.js
       - name: Verify offline browser startup, map tiles and KMZ libraries
