@@ -123,21 +123,24 @@ input[type=text],select{width:100%;padding:10px;border-radius:8px;border:1px sol
   const fill=(id,arr,label)=>{const el=$(id),old=el.value;el.innerHTML='<option value="">'+label+'</option>'+arr.map(v=>'<option>'+esc(v)+'</option>').join('');if(arr.includes(old))el.value=old};
   fill('department',depts,'Все подразделения');fill('kind',kinds,'Все типы');$('count').textContent=all.length}
  const originalStyles=new WeakMap();
+ function applyLayerVisibility(layer,visible){
+  const children=[];if(typeof layer.eachLayer==='function')layer.eachLayer(child=>children.push(child));
+  if(children.length){children.forEach(child=>applyLayerVisibility(child,visible));return}
+  if(typeof layer.setStyle==='function'){
+   if(!originalStyles.has(layer))originalStyles.set(layer,{...layer.options});
+   const base=originalStyles.get(layer);
+   layer.setStyle({opacity:visible?(base.opacity??1):0,fillOpacity:visible?(base.fillOpacity??0.2):0});
+  }else if(typeof layer.setOpacity==='function')layer.setOpacity(visible?1:0);
+  const el=layer.getElement?.();if(el)el.style.display=visible?'':'none';
+ }
  function applyFilters(){const q=normalize($('search').value),d=$('department').value,k=$('kind').value;let n=0;
-  function visit(layer){
-   if(layer.eachLayer && !layer.feature){layer.eachLayer(visit);return}
+  files.forEach(f=>f.layer.eachLayer(layer=>{
    const p=layer.feature?.properties||{};
    const hay=normalize(propsText(p)+' '+Object.values(p).join(' '));
    const visible=(!q||hay.includes(q))&&(!d||p.__department===d)&&(!k||p.__kind===k);
    if(visible)n++;
-   if(typeof layer.setStyle==='function'){
-    if(!originalStyles.has(layer))originalStyles.set(layer,{...layer.options});
-    const base=originalStyles.get(layer);
-    layer.setStyle({opacity:visible?(base.opacity??1):0,fillOpacity:visible?(base.fillOpacity??0.2):0});
-   }else if(typeof layer.setOpacity==='function')layer.setOpacity(visible?1:0);
-   const el=layer.getElement?.();if(el)el.style.display=visible?'':'none';
-  }
-  files.forEach(f=>f.layer.eachLayer(visit));
+   applyLayerVisibility(layer,visible);
+  }));
   $('count').textContent=n;
  }
  function normalize(v){return String(v??'').normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/ё/g,'е').trim()}
